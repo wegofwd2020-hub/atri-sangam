@@ -134,6 +134,53 @@ class TestLatLonRange:
             nmea._parse_latlon("17930.0000", "N")
 
 
+class TestNonFiniteAndSignedFields:
+    """``float()`` accepts nan/inf and a sign; NMEA fields carry neither.
+
+    Each case is checksum-valid, so only the field parsing stands between it
+    and the residuals — and every failure must stay an ``NmeaParseError``,
+    which is all the runner catches.
+    """
+
+    @pytest.mark.parametrize("field", ["nan", "inf", "-inf", "1e999"])
+    def test_non_finite_latitude_is_a_parse_error(self, field: str):
+        # Previously int(nan) raised a bare ValueError out of the parser.
+        payload = RMC_PAYLOAD.replace("5128.6740", field, 1)
+        with pytest.raises(NmeaParseError):
+            nmea.parse_rmc(wrap(payload))
+
+    @pytest.mark.parametrize("field", ["1200inf", "1200nan"])
+    def test_non_finite_seconds_is_a_parse_error(self, field: str):
+        # Previously int(inf) raised OverflowError out of the parser.
+        payload = RMC_PAYLOAD.replace("120000.00", field, 1)
+        with pytest.raises(NmeaParseError):
+            nmea.parse_rmc(wrap(payload))
+
+    @pytest.mark.parametrize("field", ["-0100.0000", "-9900.0000"])
+    def test_negative_coordinate_field_is_rejected(self, field: str):
+        # The sign belongs to the hemisphere letter. These parsed as -1 and
+        # -99 degrees "N" — the second slipping under the 90-degree check.
+        payload = RMC_PAYLOAD.replace("5128.6740", field, 1)
+        with pytest.raises(NmeaParseError):
+            nmea.parse_rmc(wrap(payload))
+
+    def test_zero_coordinate_is_still_accepted(self):
+        payload = RMC_PAYLOAD.replace("5128.6740", "0000.0000", 1)
+        assert nmea.parse_rmc(wrap(payload)).latitude_deg == 0.0
+
+    def test_non_finite_speed_is_a_parse_error(self):
+        payload = RMC_PAYLOAD.replace(",A,5128.6740,N,00000.0900,W,0.0,",
+                                      ",A,5128.6740,N,00000.0900,W,nan,", 1)
+        with pytest.raises(NmeaParseError):
+            nmea.parse_rmc(wrap(payload))
+
+    @pytest.mark.parametrize("hdop, alt", [("nan", "46.0"), ("1.0", "inf")])
+    def test_non_finite_gga_fields_are_a_parse_error(self, hdop: str, alt: str):
+        payload = GGA_PAYLOAD.replace(",1.0,46.0,", f",{hdop},{alt},", 1)
+        with pytest.raises(NmeaParseError):
+            nmea.parse_gga(wrap(payload))
+
+
 class TestSentenceLengthCap:
     """The checksum scan is bounded — the parser's one untrusted surface."""
 

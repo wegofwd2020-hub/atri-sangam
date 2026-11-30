@@ -46,3 +46,12 @@ def test_parse_gsv_bad_checksum_raises():
 def test_parse_gsv_wrong_type_raises():
     with pytest.raises(NmeaParseError):
         parse_gsv(_gsv("GPRMC,120000.00,A,0000.0000,N,00000.0000,E,0,0,010120,,"))
+
+
+@pytest.mark.parametrize("snr", ["nan", "inf"])
+def test_parse_gsv_non_finite_snr_raises(snr: str):
+    # A non-finite C/N0 made statistics.pstdev raise a bare ValueError /
+    # OverflowError / AttributeError (varies by Python version) once the cycle
+    # closed, outside the collector's NmeaParseError handler.
+    with pytest.raises(NmeaParseError):
+        parse_gsv(_gsv(f"GPGSV,1,1,01,05,10,050,{snr}"))

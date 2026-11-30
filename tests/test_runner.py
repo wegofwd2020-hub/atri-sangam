@@ -11,6 +11,7 @@ import pytest
 
 from atri_sangam.collectors.gps import GpsSampleFactory
 from atri_sangam.collectors.holdover import HoldoverModel
+from atri_sangam.collectors.nmea import compute_checksum
 from atri_sangam.config import MonitorConfig, SiteConfig
 from atri_sangam.discrepancy.engine import DiscrepancyEngine
 from atri_sangam.exceptions import CollectorTimeout, ConfigError
@@ -85,6 +86,37 @@ class TestNmeaStep:
         engine, mon = build()
         mon._nmea_step("not a sentence", local_unix_time=1000.0)  # must not raise
         assert engine.status() == {}
+
+    def test_non_finite_field_is_dropped_and_reader_keeps_going(self):
+        # A checksum-valid RMC whose latitude is "inf" used to raise a bare
+        # ValueError past the NmeaParseError handler and end the NMEA reader
+        # thread, so every later fix was lost until the daemon restarted.
+        sim = NmeaSimulator(SITE, START, seed=1)
+        lines = [f.rmc for f in sim.frames(3.0, Clean()) if f.rmc]
+        lat_field = lines[1].split(",")[3]
+        payload = lines[1][1 : lines[1].rindex("*")].replace(lat_field, "inf", 1)
+        bad = f"${payload}*{compute_checksum(payload)}"
+
+        class ListSource:
+            def lines(self):
+                yield from (lines[0], bad, lines[2])
+
+            def close(self):
+                pass
+
+        engine = DiscrepancyEngine(MonitorConfig(site=SITE))
+        mon = Monitor(
+            engine=engine,
+            source=ListSource(),
+            gps_factory=GpsSampleFactory(SITE),
+            holdover=HoldoverModel(window=50),
+            config=RunnerConfig(ntp_poll_s=999.0, staleness_check_s=999.0, join_timeout_s=2.0),
+            time_func=_epoch_clock(START.timestamp()),
+        )
+        mon.start()
+        assert mon.source_exhausted.wait(timeout=5.0), "source did not drain in time"
+        mon.stop()
+        assert engine.status()[CH_GPS_TIME]["samples"] == 2  # both good lines, bad one dropped
 
 
 class TestNtpStep:

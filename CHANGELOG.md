@@ -27,6 +27,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `index.html` already present is left untouched. Default behaviour is
   unchanged, so a standalone `--out <dir>` export is still self-contained.
 
+### Fixed
+
+- **A non-finite or signed NMEA field no longer stops the GPS reader.**
+  `float()` accepts `nan`, `inf` and `1e999`, so a checksum-valid sentence
+  carrying one got past the field parsers and then failed with a bare
+  `ValueError` or `OverflowError` — for a GSV C/N₀, from inside
+  `statistics.pstdev` once the cycle closed. The runner catches only
+  `NmeaParseError`, so the NMEA reader thread logged a crash and exited; the
+  daemon stayed up, but no further GPS or C/N₀ samples were ingested until it
+  was restarted. Every numeric field now rejects non-finite values with
+  `NmeaParseError`. Coordinate fields also reject a leading minus sign: the
+  sign belongs to the hemisphere letter, and `-9900.0000,N` previously parsed
+  as -99 degrees, under the 90-degree range check.
+
 ## [0.1.8] — 2026-07-22
 
 ### Added

@@ -28,6 +28,13 @@ def test_single_message_cycle_emits_spread():
     assert s.value == statistics.pstdev(snrs)
 
 
+def test_non_finite_snr_drops_the_sentence_instead_of_raising():
+    # Previously the "nan" reached statistics.pstdev, which raised a bare
+    # exception out of feed() and ended the daemon's NMEA reader thread.
+    line = _gsv("GPGSV,1,1,04,14,45,090,42,16,30,180,nan,18,60,270,47,22,10,300,33")
+    assert Cn0Collector().feed(line, timestamp=1.0) == []
+
+
 def test_uniform_power_collapses_spread_to_zero():
     line = _gsv("GPGSV,1,1,04,14,45,090,46,16,30,180,46,18,60,270,46,22,10,300,46")
     samples = Cn0Collector().feed(line, timestamp=1.0)

@@ -78,7 +78,12 @@ the checksum is computed, so the scan is proportional to a fixed maximum rather
 than to whatever a transport supplies. Latitude and longitude SHALL be rejected
 when the degrees exceed the range implied by the hemisphere letter — 90 for
 `N`/`S`, 180 for `E`/`W` — so an impossible fix cannot reach the distance
-calculation. Transports reading from a socket or serial port SHALL bound each
+calculation. Coordinate fields are unsigned — the sign comes only from the
+hemisphere letter — so a negative coordinate field SHALL be rejected. Numeric
+fields SHALL be finite: `nan`, `inf` and overflowing values such as `1e999`,
+which a general-purpose float parser accepts, SHALL raise `NmeaParseError`, so
+that every parse failure stays within the typed exception the runner catches.
+Transports reading from a socket or serial port SHALL bound each
 read, because a stream that never emits a line terminator would otherwise be
 buffered without limit before the parser is consulted.
 
@@ -99,6 +104,19 @@ buffered without limit before the parser is consulted.
 - **GIVEN** a coordinate of 179.5 degrees
 - **WHEN** it carries an `E` hemisphere, then an `N` hemisphere
 - **THEN** the first is accepted and the second raises `NmeaParseError`
+
+#### Scenario: A negative coordinate field is refused
+
+- **GIVEN** a checksum-valid RMC sentence whose latitude field is `-9900.0000,N`
+- **WHEN** it is parsed
+- **THEN** `NmeaParseError` is raised
+
+#### Scenario: A non-finite numeric field is a parse error
+
+- **GIVEN** a checksum-valid RMC sentence whose latitude field is `inf`, or a
+  checksum-valid GSV sentence whose C/N₀ field is `nan`
+- **WHEN** it is parsed
+- **THEN** `NmeaParseError` is raised, not another exception type
 
 #### Scenario: An over-long sentence is refused before scanning
 
