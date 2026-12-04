@@ -27,6 +27,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `index.html` already present is left untouched. Default behaviour is
   unchanged, so a standalone `--out <dir>` export is still self-contained.
 
+### Fixed
+
+- **A `nan` or `inf` runner cadence is refused at startup.** `RunnerConfig`
+  rejected zero and negative intervals but passed the non-finite values
+  `float()` accepts from the command line. `--ntp-poll-s nan` made the NTP
+  thread poll its servers in a tight loop (about 250,000 polls in half a
+  second against a stub collector), and `--staleness-check-s nan` spun the
+  staleness thread the same way, because `Event.wait(nan)` returns at once.
+  `--ntp-poll-s inf` (or `1e999`) raised `OverflowError` from `Event.wait` after
+  the first poll, killing the NTP thread and leaving the channel silent. All
+  four cadences now raise `ConfigError` unless finite and greater than zero.
+
 ## [0.1.8] — 2026-07-22
 
 ### Added

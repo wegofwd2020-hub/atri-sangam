@@ -265,3 +265,25 @@ and default to off, so offline tests and the demo path stay fast.
 - **GIVEN** a simulator source constructed without pacing
 - **WHEN** its frames are emitted
 - **THEN** it never sleeps
+
+### Requirement: Runner cadences are finite and positive
+
+`--ntp-poll-s`, `--staleness-check-s`, `--roughtime-poll-s` and the shutdown
+join timeout SHALL each be a finite number greater than zero, and any other
+value SHALL raise `ConfigError` at startup, before any thread starts. This
+includes the non-finite values `float()` accepts (`nan`, `inf`, `1e999`): a NaN
+wait returns at once, so the thread would busy-spin — for NTP, polling the
+servers in a tight loop — and an infinite wait raises `OverflowError`, which
+kills the thread and silences its channel.
+
+#### Scenario: A non-finite poll interval fails at startup
+
+- **GIVEN** `--ntp-poll-s nan`
+- **WHEN** the monitor is built
+- **THEN** `ConfigError` is raised before any polling begins
+
+#### Scenario: An infinite staleness interval fails at startup
+
+- **GIVEN** `--staleness-check-s inf`
+- **WHEN** the monitor is built
+- **THEN** `ConfigError` is raised

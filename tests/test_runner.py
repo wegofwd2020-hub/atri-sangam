@@ -63,6 +63,17 @@ class TestRunnerConfig:
     def test_roughtime_poll_defaults_to_300(self):
         assert RunnerConfig().roughtime_poll_s == 300.0
 
+    @pytest.mark.parametrize(
+        "name", ["ntp_poll_s", "staleness_check_s", "join_timeout_s", "roughtime_poll_s"]
+    )
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("1e999")])
+    def test_rejects_nonfinite_cadence(self, name, value):
+        # float() accepts these from the CLI. Event.wait(nan) returns at once
+        # (the thread busy-spins); Event.wait(inf) raises OverflowError (the
+        # thread dies). Either is the silent failure the check exists to stop.
+        with pytest.raises(ConfigError, match=name):
+            RunnerConfig(**{name: value})
+
 
 class TestNmeaStep:
     def test_derives_holdover_residual_pre_update(self):
@@ -210,6 +221,20 @@ class TestCli:
         args = build_args([
             "--source", "sim", "--scenario", "nope",
             "--lat", "51.5", "--lon", "0.0",
+        ])
+        with pytest.raises(ConfigError):
+            build_monitor(args)
+
+    @pytest.mark.parametrize(
+        "flag", ["--ntp-poll-s", "--staleness-check-s", "--roughtime-poll-s"]
+    )
+    @pytest.mark.parametrize("value", ["nan", "inf"])
+    def test_nonfinite_cadence_flag_fails_at_startup(self, flag, value):
+        from atri_sangam.runner.cli import build_args, build_monitor
+
+        args = build_args([
+            "--source", "sim", "--lat", "51.5", "--lon", "0.0", "--db", ":memory:",
+            flag, value,
         ])
         with pytest.raises(ConfigError):
             build_monitor(args)
